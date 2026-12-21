@@ -112,7 +112,7 @@ function defaultAccount(){ return {id:'a_cash', name:'現金', icon:'💵', type
 
 let db = load();
 ensureAccounts();
-let st = {tab:'add', month:ym(new Date()), catTab:'expense', range:savedRange(), catOpen:false, listAcc:'', listView:savedListView(), openCats:new Set(),
+let st = {tab:'add', month:ym(new Date()), catTab:'expense', favTab:'expense', range:savedRange(), catOpen:false, listAcc:'', listView:savedListView(), openCats:new Set(),
           draft:newDraft('expense')};
 
 /* ---------- 資料 ---------- */
@@ -410,12 +410,12 @@ function textField(field, label, hint){
 // 支出、收入、轉帳各有自己的清單：支出用 items／shops，其他類型在前面加上類型名稱（incomeItems、incomeShops…）
 const PICK = {note:'items', shop:'shops'};
 let pk = null;
-function favKey(field){
-  const k = PICK[field], type = st.draft.type;
+function favKey(field, type = st.draft.type){
+  const k = PICK[field];
   return type === 'expense' ? k : type + k[0].toUpperCase() + k.slice(1);
 }
-function pickLabel(field){ return field === 'note' ? '項目' : st.draft.type === 'income' ? '來源' : '店家'; }
-function favList(field){ return (db.favs && db.favs[favKey(field)]) || []; }
+function pickLabel(field, type = st.draft.type){ return field === 'note' ? '項目' : type === 'income' ? '來源' : '店家'; }
+function favList(field, type){ return (db.favs && db.favs[favKey(field, type)]) || []; }
 function usedList(field){
   const pinned = new Set(favList(field)), m = new Map();
   for(const r of db.records){
@@ -1093,7 +1093,7 @@ function vSet(){
   <div class="row"><button class="btn pri sp" onclick="catModal()">＋ 新增分類</button>
     <button class="btn sp" onclick="restoreCats()">還原預設分類</button></div>
 
-
+  ${favSection()}
   <h2>備份與還原</h2>
   <div class="card">
     <div class="sub" style="margin-bottom:10px">資料已同步在你的帳號底下。仍建議定期匯出備份，另外存到 Google Drive 等雲端硬碟。</div>
@@ -1114,6 +1114,57 @@ function syncCard(){
   return `<h2>帳號</h2><div class="card"><div class="row"><div class="sp"><div>${label}</div>
     <div class="sub">${esc(s.email)}</div></div>
     <button class="btn sm" onclick="Sync.logout()">登出</button></div></div>`;
+}
+/* 常用清單管理：支出、收入、轉帳各自獨立；只改清單，不會動到已經記好的記錄 */
+function favSection(){
+  const type = st.favTab, fields = type === 'transfer' ? ['note'] : ['note', 'shop'];
+  return `<h2>常用清單</h2>
+  <div class="seg">${[['expense','支出'],['income','收入'],['transfer','轉帳']].map(([k, n]) =>
+    `<button class="${type===k?'on':''}" onclick="st.favTab='${k}';render()">${n}</button>`).join('')}</div>
+  ${fields.map(f => {
+    const list = favList(f, type), label = '常用' + pickLabel(f, type);
+    return `<div class="row" style="margin:10px 0 6px"><b class="sp">${label}</b>
+      <button class="btn sm" onclick="favModal('${f}',-1)">＋ 新增</button></div>
+    <div class="card" style="padding:4px 14px">${list.map((v, i) => `<div class="item" style="cursor:default">
+      <div class="sp" style="word-break:break-word">${esc(v)}</div>
+      <button class="btn sm" ${i===0?'disabled':''} onclick="moveFav('${f}',${i},-1)" aria-label="上移">▲</button>
+      <button class="btn sm" ${i===list.length-1?'disabled':''} onclick="moveFav('${f}',${i},1)" aria-label="下移">▼</button>
+      <button class="btn sm" onclick="favModal('${f}',${i})">編輯</button></div>`).join('')
+      || `<div class="empty">還沒有${label}</div>`}</div>`;
+  }).join('')}`;
+}
+function putFavs(field, type, list){
+  db.favs = {...db.favs, [favKey(field, type)]:list};
+  save(); render();
+}
+function moveFav(field, i, dir){
+  const list = [...favList(field, st.favTab)], j = i + dir;
+  if(j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  putFavs(field, st.favTab, list);
+}
+let fm = null;
+function favModal(field, i){
+  const type = st.favTab, label = '常用' + pickLabel(field, type);
+  fm = {field, type, old:i < 0 ? null : favList(field, type)[i]};   // 記名稱而不是位置，其他設備同時改清單時才不會改錯筆
+  openModal(`<h2 style="margin-top:0">${fm.old === null ? '新增' : '編輯'}${label}</h2>
+    <div class="field"><label>名稱</label><input id="f_name" maxlength="40" value="${esc(fm.old ?? '')}"></div>
+    ${fm.old === null ? '' : '<p class="sub">只會修改常用清單，已經記好的記錄不會變。</p>'}
+    <div class="row">${fm.old === null ? '' : '<button class="btn dng" onclick="delFav()">刪除</button>'}
+      <span class="sp"></span><button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn pri" onclick="saveFav()">儲存</button></div>`);
+}
+function saveFav(){
+  const v = $('f_name').value.trim(), list = [...favList(fm.field, fm.type)];
+  if(!v){ toast('請輸入名稱'); return; }
+  if(v !== fm.old && list.includes(v)){ toast('清單裡已經有了'); return; }
+  const i = fm.old === null ? -1 : list.indexOf(fm.old);
+  if(i < 0) list.push(v); else list[i] = v;
+  closeModal(); putFavs(fm.field, fm.type, list);
+}
+function delFav(){
+  closeModal(); putFavs(fm.field, fm.type, favList(fm.field, fm.type).filter(v => v !== fm.old));
+  toast('已從常用清單刪除');
 }
 function moveCat(id, dir){
   const same = db.categories.filter(c => c.type === st.catTab);
