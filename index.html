@@ -112,7 +112,7 @@ function defaultAccount(){ return {id:'a_cash', name:'現金', icon:'💵', type
 
 let db = load();
 ensureAccounts();
-let st = {tab:'add', month:ym(new Date()), catTab:'expense', favTab:'expense', range:savedRange(), catOpen:false, listAcc:'', listView:savedListView(), openCats:new Set(),
+let st = {tab:'add', month:ym(new Date()), catTab:'expense', favTab:'expense', range:savedRange(), catOpen:false, listAcc:'', listView:savedListView(), openCats:new Set(), openSecs:new Set(),
           draft:newDraft('expense')};
 
 /* ---------- 資料 ---------- */
@@ -1073,6 +1073,16 @@ function confirmDelAcc(id){
 }
 
 /* ---------- 設定 ---------- */
+// 設定頁的收納列：平常只顯示名稱與數量，點了才展開內容
+function fold(key, title, count, body){
+  const open = st.openSecs.has(key);
+  return `<button class="catbar" onclick="toggleSec('${key}')" aria-expanded="${open}"><span class="sp">${title}</span>
+    <span class="sub">${count} 個　${open ? '收合 ▴' : '展開 ▾'}</span></button>${open ? body : ''}`;
+}
+function toggleSec(key){
+  if(st.openSecs.has(key)) st.openSecs.delete(key); else st.openSecs.add(key);
+  render();
+}
 function vSet(){
   const list = db.categories.filter(c => c.type === st.catTab);
   return syncCard() + `
@@ -1081,7 +1091,7 @@ function vSet(){
     <button class="${st.catTab==='expense'?'on':''}" onclick="st.catTab='expense';render()">支出分類</button>
     <button class="${st.catTab==='income'?'on':''}" onclick="st.catTab='income';render()">收入分類</button>
   </div>
-  <div class="card" style="padding:4px 14px">
+  ${fold('cats', st.catTab === 'expense' ? '支出分類' : '收入分類', list.length, `<div class="card" style="padding:4px 14px">
     ${list.map((c,i) => `<div class="item" style="cursor:default;${c.hidden?'opacity:.5':''}">
       <div class="ico" style="background:${c.color}33">${esc(c.icon)}</div>
       <div class="sp">${esc(c.name)}${c.hidden?'<span class="tag">已隱藏</span>':''}</div>
@@ -1091,7 +1101,7 @@ function vSet(){
     </div>`).join('') || '<div class="empty">沒有分類</div>'}
   </div>
   <div class="row"><button class="btn pri sp" onclick="catModal()">＋ 新增分類</button>
-    <button class="btn sp" onclick="restoreCats()">還原預設分類</button></div>
+    <button class="btn sp" onclick="restoreCats()">還原預設分類</button></div>`)}
 
   ${favSection()}
   <h2>備份與還原</h2>
@@ -1123,14 +1133,14 @@ function favSection(){
     `<button class="${type===k?'on':''}" onclick="st.favTab='${k}';render()">${n}</button>`).join('')}</div>
   ${fields.map(f => {
     const list = favList(f, type), label = '常用' + pickLabel(f, type);
-    return `<div class="row" style="margin:10px 0 6px"><b class="sp">${label}</b>
-      <button class="btn sm" onclick="favModal('${f}',-1)">＋ 新增</button></div>
+    return fold('fav-' + f, label, list.length, `
     <div class="card" style="padding:4px 14px">${list.map((v, i) => `<div class="item" style="cursor:default">
       <div class="sp" style="word-break:break-word">${esc(v)}</div>
       <button class="btn sm" ${i===0?'disabled':''} onclick="moveFav('${f}',${i},-1)" aria-label="上移">▲</button>
       <button class="btn sm" ${i===list.length-1?'disabled':''} onclick="moveFav('${f}',${i},1)" aria-label="下移">▼</button>
       <button class="btn sm" onclick="favModal('${f}',${i})">編輯</button></div>`).join('')
-      || `<div class="empty">還沒有${label}</div>`}</div>`;
+      || `<div class="empty">還沒有${label}</div>`}</div>
+    <button class="btn pri" style="width:100%;margin-bottom:12px" onclick="favModal('${f}',-1)">＋ 新增${label}</button>`);
   }).join('')}`;
 }
 function putFavs(field, type, list){
